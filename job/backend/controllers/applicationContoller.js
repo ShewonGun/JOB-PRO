@@ -1,0 +1,113 @@
+const Application = require("../models/Application.js");
+const Job = require("../models/Job.js");
+const { create } = require("../models/User");
+
+// Apply to a job
+exports.applyToJob = async(req, res) => {
+    try {
+        if(req.user.role !== "jobseeker") {
+            return res.status(403).json({message: "Only job seekers can apply"});
+        }
+
+        const existing = await Application.findOne({
+            job: req.params.jobId,
+            applicant: req.user._id
+        })
+
+        if(existing) {
+            return res.status(400).json({message: "Already applied to this job"})
+        }
+
+        const application = await Application.create({
+            job: req.params.jobId,
+            applicant: req.user._id,
+            resume: req.user.resume
+        })
+
+        res.status(201).json({application})
+
+    } catch (error) {
+        res.status(500).json({message: error.message});
+    }
+}
+
+// Get logged in user's applications
+exports.getMyApplications = async(req, res) => {
+    try {
+        const apps = await Application.find({applicant: req.user._id})
+        .populate("job", "title company location type")
+        .sort({createdAt: -1})
+
+        res.json({apps})
+        
+    } catch (error) {
+        res.status(500).json({message: error.message});
+    }
+}
+
+//Get all applicants for a job(Employer)
+exports.getApplicantsForJob = async(req, res) => {
+    try {
+        const job = await Job.findById(req.params.jobId);
+
+        if(!job || job.company.toString() !== req.user._id.toString()) {
+            return res.status(403).json({message: "Not authorized to view applicants"});
+        }
+
+        const applications = await Application.find({job: req.params.jobId})
+        .populate("job", "title category location type")
+        .populate("applicant", "name email avatar resume")
+
+        res.json({applications})
+        
+    } catch (error) {
+        res.status(500).json({message: error.message});
+    }
+}
+
+// Get application by id {jobseeker or employer}
+exports.getApplicationById = async (req, res) => {
+    try {
+        const app = await Application.findById(req.params.id)
+            .populate("job", "title company")
+            .populate("applicant", "name email avatar resume");
+
+        if (!app) {
+            return res.status(404).json({ message: "Application not found", id: req.params.id });
+        }
+
+        const isOwner =
+            app.applicant._id.toString() === req.user._id.toString() ||
+            app.job.company.toString() === req.user._id.toString();
+
+        if (!isOwner) {
+            return res.status(403).json({ message: "Not authorized to view this application" });
+        }
+
+        res.json({ app });
+
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+}
+
+// Update application status
+exports.updateStatus = async(req, res) => {
+    try {
+        const { status } = req.body;
+
+        const app = await Application.findById(req.params.id).populate("job")
+
+        if (!app || app.job.company.toString() !== req.user._id.toString()) {
+            return res.status(403).json({message: "Not authorized to update this application"});
+        }
+
+        app.status = status;
+        await app.save();
+
+        res.json({message: "Application status updated", status});
+
+    } catch (error) {
+        res.status(500).json({message: error.message});
+    }
+}
